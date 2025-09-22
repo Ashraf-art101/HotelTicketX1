@@ -1,0 +1,416 @@
+Goal: Produce a complete, production-ready, full-stack ticketing system for a hotel. The system must include role-based access control, file/photo uploads, real-time chat for tickets, AI-assisted ticket analysis, customizable reports, statistics, email templates & sending, and fully documented source + tests + deployment instructions.
+
+Below is a single, self-contained instruction set to give AI. Be explicit and prescriptive — make decisions where needed, but implement configurability via environment variables.
+
+1) High-level requirements (what to deliver)
+
+Full-stackweb app with UI, REST/GraphQL API, authentication, database, file storage for photos, real-time chat for ticket comments, AI integration to analyze ticket content and propose scripts, email sending using templates, reporting & statistics dashboard, role & permission management UI.
+
+Clean, modern responsive UI (desktop-first but mobile-friendly) using Tailwind CSS.
+
+Use TypeScript throughout (backend + frontend).
+
+Provide Dockerfile, replit.nix/Replit-ready config, and clear deployment instructions for Replit and Vercel/Heroku.
+
+Include unit/integration tests for critical parts (auth, RBAC, ticket lifecycle, AI analysis).
+
+Seed script to create example users and sample tickets.
+
+Provide README with setup, env vars, and acceptance criteria.
+
+2) Suggested tech stack (you may substitute if necessary but keep parity)
+
+Frontend: Next.js (App Router) + TypeScript + Tailwind CSS + React Query (or SWR) for data fetching.
+
+Backend: Node.js + TypeScript + Express (or Next.js API routes) — choose Next.js API routes for single repo simplicity.
+
+Database: PostgreSQL with Prisma ORM. (On Replit use a managed Postgres or sqlite for dev — make DB configurable.)
+
+File storage: S3-compatible (AWS S3) or local storage for dev. Use an abstraction so provider can be swapped (S3 / DigitalOcean Spaces / Replit storage).
+
+Realtime: Socket.io (or WebSockets via Next.js) for ticket chat and realtime updates.
+
+Auth: NextAuth.js with credentials provider + JWT sessions, with RBAC enforcement middleware.
+
+Email: SendGrid or Nodemailer with SMTP env vars.
+
+AI: OpenAI API (or provider via env var) to analyze ticket text and return a short brief, keywords, and suggested troubleshooting scripts.
+
+Job Queue (optional background): BullMQ / Redis for background tasks (AI calls, email sending) — support immediate/inline fallback if Redis not available.
+
+Tests: Jest + Supertest for API, Playwright or Cypress for frontend E2E (if time permits).
+
+Linting: ESLint + Prettier + Husky pre-commit.
+
+3) User roles & permissions (exact spec)
+
+Define roles (with permission flags stored in DB). Each permission is independently toggleable (IT can add/remove on user).
+
+Roles:
+
+Staff
+
+Can create tickets (title, description, priority, photos), view their own tickets.
+
+IT
+
+Full system admin: manage users, create roles/permissions, assign permissions, CRUD on all tickets, close/resolve tickets, access reports, view & join chats, run AI analysis, add saved scripts, send scripted emails.
+
+Manager
+
+View/create/close tickets across sections, view reports, view stats.
+
+Engineering
+
+Create tickets, view tickets for Engineering section, respond and close tickets for Engineering.
+
+Housekeeping
+
+Create tickets, view tickets for Housekeeping section, respond and close tickets for Housekeeping.
+
+Reception
+
+View/create/close tickets (for reception-related issues), can close.
+
+CustomRole
+
+System supports creating any custom role with granular permissions.
+
+Permissions (example list — implement as DB permissions and many-to-many role_permissions):
+
+tickets.create
+
+tickets.read.all
+
+tickets.read.section
+
+tickets.update
+
+tickets.close
+
+tickets.assign
+
+tickets.chat
+
+users.create
+
+users.update
+
+roles.manage
+
+scripts.manage
+
+reports.view
+
+reports.customize
+
+ai.analyze
+
+storage.upload
+
+storage.delete
+
+stats.view
+
+Enforce permissions at API and UI levels.
+
+4) Ticket model / DB schema (canonical)
+
+Provide Prisma schema or SQL. Example tables and essential columns (include audit fields):
+
+tickets
+
+id: uuid (PK)
+
+ticket_number: int (auto increment per department or global) — show both id & display number
+
+section: enum [IT,Engineering,Housekeeping,Reception,General]
+
+sub_turn: int — "turn for section" to sequence open tickets per section
+
+priority: enum [low,medium,important,critical]
+
+status: enum [open,holding,in_progress,resolved,closed_no_solution]
+
+title: string
+
+description: text
+
+estimated_time_minutes: int (nullable)
+
+created_by: user_id (FK)
+
+assigned_to: user_id (nullable)
+
+created_at, updated_at, closed_at
+
+is_open: boolean (computed: status one of open/holding/in_progress)
+
+ticket_photos
+
+id, ticket_id, filename, url, storage_provider, uploaded_by, uploaded_at
+
+ticket_history
+
+id, ticket_id, user_id, action (enum), old_value (json), new_value (json), timestamp
+
+messages (ticket chat)
+
+id, ticket_id, sender_id, message, attachments (json), is_system (boolean), created_at
+
+users
+
+id, name, email, password_hash, role_id, is_active, created_at
+
+roles, permissions, role_permissions, user_permissions (support overrides)
+
+ai_briefs
+
+id, ticket_id, brief_text, keywords (json), confidence_score, created_at, ai_model, suggestions (json)
+
+scripts
+
+id, name, trigger_keywords (json / full-text), content (text), created_by, created_at, applicable_sections (json)
+
+reports_config
+
+id, name, filters (json), schedule (cron?), created_by
+
+stats / cached_metrics (optional table for aggregated metrics)
+
+5) API endpoints (REST) — include example routes, methods, payloads
+
+POST /api/auth/register — create user (only IT if users.create required)
+
+POST /api/auth/login — returns JWT/session
+
+GET /api/users — list (IT)
+
+PATCH /api/users/:id — update roles/permissions (IT)
+
+POST /api/roles — create role (IT)
+
+GET /api/permissions — list possible permissions
+
+POST /api/tickets — create ticket (attachments via multipart)
+
+body: { title, description, section, priority, estimated_time_minutes, photos[] }
+
+GET /api/tickets — list tickets (filters: section, status, priority, created_by, assigned_to, date range)
+
+GET /api/tickets/:id — details (includes photos, history, ai_brief, messages)
+
+PATCH /api/tickets/:id — update (status, assigned_to, fields)
+
+POST /api/tickets/:id/messages — add chat message
+
+GET /api/tickets/:id/messages — chat history
+
+POST /api/tickets/:id/ai-analyze — call AI to generate brief & suggestions
+
+GET /api/scripts — list saved scripts
+
+POST /api/scripts — create script (IT)
+
+POST /api/tickets/:id/send-script-email — send email using script matched to brief/title
+
+GET /api/reports — generate report (daily/weekly/monthly) with filters
+
+GET /api/stats/summary — return aggregated stats (open count, by priority, avg resolution time, SLA breaches)
+
+POST /api/upload — upload photo (return URL)
+
+GET /api/health — basic health check
+
+Include pagination and sorting.
+
+6) Frontend pages & UX
+
+Sign in / sign up (signup restricted)
+
+Dashboard (role-based widgets): quick counts, recent tickets, quick create ticket
+
+Ticket create modal / page: title, description, section dropdown (default to user department for Staff), priority radio, estimated time, upload photos (max N files), submit
+
+Ticket list page per section with filters (status, priority, date range, assignee)
+
+Ticket detail: photos gallery (click to enlarge), timeline (history), chat on right side (realtime), AI brief area (collapsible), assigned IT engineer, change status buttons (enabled per permissions)
+
+Users & Roles admin UI (for IT): create users, assign roles/permissions (checkbox list)
+
+Scripts manager (IT): create/edit saved email scripts mapped to keywords/briefs
+
+Reports page: customizable time ranges and filters; export CSV/PDF
+
+Stats page: charts (tickets over time, by status, by priority, avg resolution time). Use Recharts or Chart.js.
+
+Notifications: in-app and email for new assigned tickets and status changes.
+
+Accessibility: basic ARIA roles, keyboard navigation.
+
+7) Realtime chat & notifications
+
+Implement Socket.io channel per ticket: ticket:{ticket_id} — users with permission to view the ticket can join.
+
+Messages persisted in DB.
+
+Emit events for message.created, ticket.updated, ticket.assigned.
+
+Push notifications in-app; email optionally via user preference.
+
+8) AI integration behavior
+
+When a ticket is created or manually requested, call the OpenAI API with a prompt designed to:
+
+Summarize the issue in 1–3 sentences.
+
+Extract probable category/subcategory and keywords.
+
+Suggest 2–4 step quick troubleshooting scripts (short).
+
+Provide confidence and “tags” for script matching.
+
+Save AI output into ai_briefs.
+
+UI displays the brief and allows IT to choose from saved scripts or create a new script from suggestion.
+
+Allow IT to run an automated “send script email” that uses stored email templates merged with ticket fields (title, brief, requester name).
+
+Security / Cost control: Make AI calls optional and rate-limited; support background queueing.
+
+9) Email templates & sending
+
+Template engine: Handlebars / Mustache.
+
+IT can create saved templates that include placeholders: {{ticket.title}}, {{ticket.brief}}, {{user.name}}, {{ticket.estimated_time}}.
+
+Endpoint to send preview & to actually send via SendGrid / SMTP.
+
+Logging of sent emails (table email_logs).
+
+10) Reporting & statistics
+
+Provide prebuilt reports: daily, weekly, monthly, filtered by section, priority, status.
+
+Custom report builder: save filters and schedule exports (CSV).
+
+Statistics API: open counts, closed counts, average resolution time per section, SLA breach count, tickets per staff member, tickets per day.
+
+Implement cached aggregation (materialized view or cron that caches metrics hourly) for performance.
+
+11) Security & validation
+
+Strong input validation (Zod or Joi).
+
+File upload validation: file types (jpeg/png), size limits, virus scanning hook (placeholder).
+
+Authorization middleware must check permissions (not only role).
+
+Rate limiting on API endpoints.
+
+Logging and audit trail: every change to ticket inserted to ticket_history.
+
+Password hashing using bcrypt or Argon2.
+
+Store secrets in env vars: DATABASE_URL, JWT_SECRET, OPENAI_API_KEY, SENDGRID_API_KEY, AWS_S3_*.
+
+12) Acceptance criteria (exact)
+
+A user with Staff role can create tickets with photos and view only their tickets.
+
+IT can create users, manage roles & permissions, see all tickets, assign and close tickets, create scripts, and send emails using saved templates.
+
+Engineering & Housekeeping see and act only on tickets for their section (unless permission expanded).
+
+Ticket object stores full audit trail and attachments; tickets display AI brief when requested.
+
+Chat works realtime per ticket, persisted in DB, and only accessible to permitted users.
+
+Reports return correct counts for chosen date ranges and sections; export to CSV works.
+
+Tests cover auth + RBAC and ticket lifecycle endpoints.
+
+All code must be runnable locally (dev mode) and deployable on Replit (instructions).
+
+13) Developer workflow & delivery format
+
+Create a single repository with clear structure:
+    /app (Next.js)
+      /app (pages)
+      /components
+      /lib (api clients, auth, prisma)
+      /styles
+    /prisma
+      schema.prisma
+      migrations/
+    /scripts
+      seed.ts
+    /docker
+      Dockerfile
+    README.md
+
+    Commit history must show incremental, meaningful commits: init project, add auth, add ticket models, implement ticket CRUD, add file uploads, add socket chat, add AI analysis, add reports, add tests, final cleanup.
+
+    Provide sample .env.example with all required vars.
+
+    Include Postman collection or OpenAPI spec for API endpoints.
+
+14) Helpful developer prompts (for the generated code)
+
+    Provide an API prompt to OpenAI for the AI-Brief:
+
+    You are an assistant that reads the following ticket title and description and returns a JSON object:
+    {
+      "brief": "<1-3 sentence summary>",
+      "category": "<best category>",
+      "sub_category": "<best subcategory>",
+      "keywords": ["..."],
+      "suggested_scripts": [
+        {"title": "...", "steps": ["..."], "confidence": 0.0}
+      ],
+      "confidence": 0.0
+    }
+
+    Return only JSON.
+
+15) Tests, monitoring, and metrics
+
+    Add unit tests for RBAC middleware and ticket create/update.
+
+    Add basic health endpoint & Prometheus metrics endpoint (optional).
+
+    Add Sentry or simple error logging.
+
+16) Final delivery instructions to Replit AI
+
+    Generate the full repo implementing the above spec.
+
+    Create a README.md with:
+
+        Setup steps (dev DB vs production DB), how to run migrations, seed data, run tests, and deploy on Replit.
+
+        Exact env variables and example values.
+
+    Provide Postman collection / OpenAPI schema.
+
+    Run basic unit tests and include test results in the README.
+
+    Provide screenshots or a short demo walkthrough in README showing main flows (create ticket, AI brief, send script email, generate report).
+
+    If anything is optional or cannot be implemented in Replit environment (e.g., Redis), clearly document fallback approach (in-memory queue).
+
+17) Tone & code quality expectations
+
+    Clean, documented, idiomatic TypeScript.
+
+    Proper error handling and logging.
+
+    Comments on complex logic.
+
+    Small, modular components and services.
+
+    Use environment variables for any external service integration keys.
+
+Example short instruction to prepend (one-line summary for Replit UI)
+
+“Build a production-ready Next.js + TypeScript hotel ticketing system with PostgreSQL/Prisma, S3 file uploads, Socket.io realtime ticket chat, role-based permissions, OpenAI-powered ticket analysis + saved scripts, SendGrid email templates, customizable reports and dashboards, full tests, Docker + Replit deployment instructions — implement the DB schema, API endpoints, frontend pages, background jobs (or fallback), and README with setup & seed data.”
